@@ -1,0 +1,457 @@
+---
+title: "Fiber Optic Network Analysis"
+author: "rezki yasser"
+date: "2025-12-27"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    theme: united
+    code_folding: hide
+  word_document:
+    toc: true
+---
+
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  message = FALSE,
+  warning = FALSE,
+  fig.width = 10,
+  fig.height = 6
+)
+```
+
+# 1. Introduction
+
+This report presents an analysis of the fiber optic network infrastructure serving wilaya 310. The network consists of Optical Line Terminals (OLTs), Fiber Distribution Terminals (FDTs), Splitters, Fiber Access Terminals (FATs), and Optical Network Terminals (ONTs) serving end customers.
+
+# 2. Data Loading
+```{r load-data}
+library(dplyr)
+library(ggplot2)
+library(tidyr)
+library(knitr)
+library(kableExtra)
+
+# Load the network data
+network_data = read.csv("fiber_network_full_hierarchical.csv", stringsAsFactors = FALSE)
+
+# Display structure
+str(network_data)
+```
+
+# 3. Data Overview
+```{r data-overview}
+# Basic summary
+cat("Dataset Dimensions:\n")
+cat("Rows:", nrow(network_data), "\n")
+cat("Columns:", ncol(network_data), "\n\n")
+
+# First few rows
+head(network_data, 10) 
+```
+
+# 4. Network Infrastructure Summary
+```{r network-summary}
+# Overall infrastructure counts
+summary_stats <- network_data %>%
+  summarise(
+    Total_ONTs = n(),
+    Unique_OLTs = n_distinct(OLT_id),
+    Unique_FDTs = n_distinct(FDT_id),
+    Unique_Splitters = n_distinct(splitter_id),
+    Unique_FATs = n_distinct(FAT_id),
+    Districts = n_distinct(district)
+  )
+
+summary_stats %>%
+  pivot_longer(everything(), names_to = "Component", values_to = "Count") %>%
+  kable(caption = "Network Infrastructure Summary") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"))
+```
+
+## 4.1 Distribution by District
+```{r district-distribution}
+district_summary <- network_data %>%
+  group_by(district, OLT) %>%
+  summarise(
+    ONT_Count = n(),
+    FDT_Count = n_distinct(FDT_id),
+    Splitter_Count = n_distinct(splitter_id),
+    FAT_Count = n_distinct(FAT_id),
+    .groups = "drop"
+  )
+
+district_summary %>%
+  kable(caption = "Infrastructure by District") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"))
+```
+
+# 5. Capacity Analysis
+
+## 5.1 ONTs per OLT
+```{r onts-per-olt}
+olt_capacity <- network_data %>%
+  count(OLT_id, name = "ONT_Count")
+
+ggplot(olt_capacity, aes(x = OLT_id, y = ONT_Count, fill = OLT_id)) +
+  geom_col() +
+  geom_text(aes(label = ONT_Count), vjust = -0.5) +
+  labs(
+    title = "ONT Distribution Across OLTs",
+    x = "OLT",
+    y = "Number of ONTs"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+## 5.2 ONTs per FDT
+```{r onts-per-fdt}
+fdt_capacity <- network_data %>%
+  count(FDT_id, name = "ONT_Count") %>%
+  arrange(desc(ONT_Count))
+
+ggplot(fdt_capacity, aes(x = reorder(FDT_id, ONT_Count), y = ONT_Count, fill = ONT_Count)) +
+  geom_col() +
+  geom_text(aes(label = ONT_Count), hjust = -0.2, size = 3) +
+  coord_flip() +
+  scale_fill_gradient(low = "lightblue", high = "darkblue") +
+  labs(
+    title = "ONT Distribution Across FDTs",
+    x = "FDT",
+    y = "Number of ONTs"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+## 5.3 Splitter Load Distribution
+```{r splitter-load}
+splitter_load <- network_data %>%
+  count(splitter_id, name = "ONT_Count")
+
+ggplot(splitter_load, aes(x = ONT_Count)) +
+  geom_histogram(binwidth = 3, fill = "steelblue", color = "white") +
+  labs(
+    title = "Distribution of ONTs per Splitter",
+    x = "Number of ONTs per Splitter",
+    y = "Number of Splitters"
+  ) +
+  theme_minimal()
+
+# Summary statistics
+splitter_stats <- splitter_load %>%
+  summarise(
+    Min = min(ONT_Count),
+    Max = max(ONT_Count),
+    Mean = round(mean(ONT_Count), 2),
+    Median = median(ONT_Count),
+    SD = round(sd(ONT_Count), 2)
+  )
+
+splitter_stats %>%
+  kable(caption = "Splitter Load Statistics") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"))
+```
+
+## 5.4 FAT Utilization
+```{r fat-utilization}
+fat_utilization <- network_data %>%
+  count(FAT_id, name = "ONT_Count")
+
+ggplot(fat_utilization, aes(x = ONT_Count)) +
+  geom_bar(fill = "coral", color = "white") +
+  labs(
+    title = "FAT Utilization Pattern",
+    x = "ONTs per FAT",
+    y = "Number of FATs"
+  ) +
+  theme_minimal()
+
+cat("\nFAT Utilization:\n")
+table(fat_utilization$ONT_Count) %>% 
+  as.data.frame() %>%
+  rename("ONTs_per_FAT" = Var1, "Number_of_FATs" = Freq) %>%
+  kable() %>%
+  kable_styling(bootstrap_options = c("striped", "hover"))
+```
+
+# 6. Hierarchical Analysis
+
+## 6.1 Average ONTs per Layer
+```{r layer-analysis}
+layer_analysis <- data.frame(
+  Layer = c("OLT", "FDT", "Splitter", "FAT"),
+  Total_Components = c(
+    n_distinct(network_data$OLT_id),
+    n_distinct(network_data$FDT_id),
+    n_distinct(network_data$splitter_id),
+    n_distinct(network_data$FAT_id)
+  ),
+  Avg_ONTs = c(
+    nrow(network_data) / n_distinct(network_data$OLT_id),
+    nrow(network_data) / n_distinct(network_data$FDT_id),
+    nrow(network_data) / n_distinct(network_data$splitter_id),
+    nrow(network_data) / n_distinct(network_data$FAT_id)
+  )
+)
+
+layer_analysis %>%
+  mutate(Avg_ONTs = round(Avg_ONTs, 2)) %>%
+  kable(caption = "Average ONT Count by Network Layer") %>%
+  kable_styling(bootstrap_options = c("striped", "hover"))
+```
+
+## 6.2 Network Branching Pattern
+```{r branching-pattern}
+# FDTs per OLT
+fdt_per_olt <- network_data %>%
+  distinct(OLT_id, FDT_id) %>%
+  count(OLT_id, name = "FDT_Count")
+
+# Splitters per FDT
+spl_per_fdt <- network_data %>%
+  distinct(FDT_id, splitter_id) %>%
+  count(FDT_id, name = "Splitter_Count")
+
+# FATs per Splitter
+fat_per_spl <- network_data %>%
+  distinct(splitter_id, FAT_id) %>%
+  count(splitter_id, name = "FAT_Count")
+
+cat("Network Branching Summary:\n\n")
+
+cat("FDTs per OLT:\n")
+summary(fdt_per_olt$FDT_Count)
+
+cat("\n\nSplitters per FDT:\n")
+summary(spl_per_fdt$Splitter_Count)
+
+cat("\n\nFATs per Splitter:\n")
+summary(fat_per_spl$FAT_Count)
+```
+
+# 7. Network Topology Visualization
+```{r network-viz, fig.height=8, message=FALSE, warning=FALSE}
+library(visNetwork)
+
+# Build hierarchical node and edge structure
+all_nodes = list()
+all_edges = list()
+node_counter = 1
+edge_counter = 1
+
+# Get unique components
+unique_olts = unique(network_data$OLT_id)
+unique_fdts = unique(network_data[, c("OLT_id", "FDT_id")])
+unique_splitters = unique(network_data[, c("FDT_id", "splitter_id")])
+unique_fats = unique(network_data[, c("splitter_id", "FAT_id")])
+
+# Add OLT nodes
+for(olt in unique_olts) {
+  all_nodes[[node_counter]] = data.frame(
+    id = olt,
+    label = olt,
+    layer = "OLT",
+    color = "#FF0000",
+    size = 30,
+    title = paste0("<b>", olt, "</b><br>Layer: OLT")
+  )
+  node_counter = node_counter + 1
+}
+
+# Add FDT nodes and OLT→FDT edges
+for(i in 1:nrow(unique_fdts)) {
+  olt = unique_fdts$OLT_id[i]
+  fdt = unique_fdts$FDT_id[i]
+  
+  all_nodes[[node_counter]] = data.frame(
+    id = fdt,
+    label = gsub(".*_", "", fdt),
+    layer = "FDT",
+    color = "#FF8C00",
+    size = 25,
+    title = paste0("<b>", fdt, "</b><br>Layer: FDT")
+  )
+  node_counter = node_counter + 1
+  
+  all_edges[[edge_counter]] = data.frame(from = olt, to = fdt)
+  edge_counter = edge_counter + 1
+}
+
+# Add Splitter nodes and FDT→Splitter edges
+for(i in 1:nrow(unique_splitters)) {
+  fdt = unique_splitters$FDT_id[i]
+  spl = unique_splitters$splitter_id[i]
+  
+  all_nodes[[node_counter]] = data.frame(
+    id = spl,
+    label = gsub(".*_", "", spl),
+    layer = "Splitter",
+    color = "#FFD700",
+    size = 20,
+    title = paste0("<b>", spl, "</b><br>Layer: Splitter")
+  )
+  node_counter = node_counter + 1
+  
+  all_edges[[edge_counter]] = data.frame(from = fdt, to = spl)
+  edge_counter = edge_counter + 1
+}
+
+# Add FAT nodes and Splitter→FAT edges
+for(i in 1:nrow(unique_fats)) {
+  spl = unique_fats$splitter_id[i]
+  fat = unique_fats$FAT_id[i]
+  
+  all_nodes[[node_counter]] = data.frame(
+    id = fat,
+    label = gsub(".*_", "", fat),
+    layer = "FAT",
+    color = "#87CEEB",
+    size = 15,
+    title = paste0("<b>", fat, "</b><br>Layer: FAT")
+  )
+  node_counter = node_counter + 1
+  
+  all_edges[[edge_counter]] = data.frame(from = spl, to = fat)
+  edge_counter = edge_counter + 1
+}
+
+# Add ONT nodes and FAT→ONT edges (sample only for readability)
+ont_sample = network_data %>%
+  group_by(FAT_id) %>%
+  slice_head(n = 2) %>%  # Show only 2 ONTs per FAT for clarity
+  ungroup()
+
+for(i in 1:nrow(ont_sample)) {
+  fat = ont_sample$FAT_id[i]
+  ont = ont_sample$ONT_code[i]
+  
+  all_nodes[[node_counter]] = data.frame(
+    id = ont,
+    label = ont_sample$port[i],
+    layer = "ONT",
+    color = "#006400",
+    size = 8,
+    title = paste0("<b>", ont, "</b><br>Layer: ONT")
+  )
+  node_counter = node_counter + 1
+  
+  all_edges[[edge_counter]] = data.frame(from = fat, to = ont)
+  edge_counter = edge_counter + 1
+}
+
+# Create network visualization
+nodes_df = bind_rows(all_nodes)
+edges_df = bind_rows(all_edges)
+
+visNetwork(nodes_df, edges_df, width = "100%", height = "700px") %>%
+  visNodes(shape = "dot", font = list(size = 12)) %>%
+  visEdges(arrows = "to", color = list(color = "#cccccc"), smooth = FALSE) %>%
+  visHierarchicalLayout(
+    direction = "UD",
+    sortMethod = "directed",
+    levelSeparation = 120,
+    nodeSpacing = 80
+  ) %>%
+  visInteraction(navigationButtons = TRUE, keyboard = TRUE) %>%
+  visLegend(
+    addNodes = list(
+      list(label = "OLT", shape = "dot", color = "#FF0000", size = 20),
+      list(label = "FDT", shape = "dot", color = "#FF8C00", size = 20),
+      list(label = "Splitter", shape = "dot", color = "#FFD700", size = 20),
+      list(label = "FAT", shape = "dot", color = "#87CEEB", size = 20),
+      list(label = "ONT", shape = "dot", color = "#006400", size = 20)
+    ),
+    useGroups = FALSE,
+    position = "right"
+  )
+```
+
+
+# 8. Conclusions
+
+This analysis reveals several key findings about the fiber optic network infrastructure:
+```{r conclusions-data, echo=FALSE}
+# Calculate metrics for conclusions
+total_onts = nrow(network_data)
+total_olts = n_distinct(network_data$OLT_id)
+total_fdts = n_distinct(network_data$FDT_id)
+total_splitters = n_distinct(network_data$splitter_id)
+avg_onts_per_splitter = round(total_onts / total_splitters, 1)
+
+# District comparison
+district_comparison = network_data %>%
+  group_by(district) %>%
+  summarise(ONTs = n(), .groups = "drop")
+
+# Load imbalance
+fat_loads = network_data %>%
+  count(FAT_id, name = "load")
+overloaded_fats = sum(fat_loads$load > 4)
+underutilized_fats = sum(fat_loads$load <= 2)
+```
+
+1. **Network Scale**: The fiber optic network serves `r format(total_onts, big.mark=",")` customers through `r total_olts` OLTs across `r n_distinct(network_data$district)` districts
+
+2. **Capacity Distribution**: 
+   - Load is distributed across `r total_fdts` FDTs and `r total_splitters` splitters
+   - District 084 serves `r district_comparison$ONTs[1]` ONTs while District 085 serves `r district_comparison$ONTs[2]` ONTs
+   - Clear imbalance exists: District 084 is `r round(district_comparison$ONTs[1]/district_comparison$ONTs[2], 1)`x more loaded than District 085
+
+3. **Utilization Patterns**: 
+   - Average `r avg_onts_per_splitter` ONTs per splitter
+   - `r overloaded_fats` FATs are overloaded (>4 ONTs each), with some serving up to 6 customers
+   - `r underutilized_fats` FATs are underutilized (≤2 ONTs each), indicating expansion capacity
+
+4. **Infrastructure Efficiency**: 
+   - The hierarchical structure provides efficient signal distribution
+   - However, load imbalances suggest need for infrastructure optimization
+   - District 085 FDT02 represents recent expansion with low utilization (growth opportunity)
+
+# 9. Recommendations
+
+Based on this analysis, the following actions are recommended:
+
+## 9.1 Immediate Actions (High Priority)
+```{r recommendations-urgent, echo=FALSE}
+# Identify critical issues
+critical_fats = network_data %>%
+  count(FAT_id, splitter_id, name = "ONT_Count") %>%
+  filter(ONT_Count >= 5) %>%
+  arrange(desc(ONT_Count))
+
+critical_splitters = network_data %>%
+  count(splitter_id, name = "ONT_Count") %>%
+  filter(ONT_Count >= 20) %>%
+  arrange(desc(ONT_Count))
+```
+
+- **Deploy Additional FATs in District 084**: `r nrow(critical_fats)` FATs are operating at or above capacity (≥5 ONTs)
+  - Priority locations: `r paste(head(critical_fats$FAT_id, 3), collapse = ", ")`
+  - This will improve network stability and reduce service degradation risk
+
+- **Monitor High-Load Splitters**: `r nrow(critical_splitters)` splitters have ≥20 ONTs
+  - Review: `r paste(head(critical_splitters$splitter_id, 2), collapse = ", ")`
+  - Consider signal quality testing and potential splitting
+
+## 9.2 Medium-Term Planning
+
+- **Load Balancing**: Redistribute customers from overloaded FDTs in District 084 to available capacity
+  - FDT01 in District 084 requires capacity expansion or load redistribution
+  - FDT02 in District 085 has available capacity for new customer acquisition
+
+- **Infrastructure Expansion in District 085**: 
+  - Current utilization is low (expansion area)
+  - Opportunity to onboard approximately `r round((total_onts * 0.3))` new customers with minimal infrastructure additions
+
+## 9.3 Long-Term Strategy
+
+- **Standardize FAT Utilization**: Target 3-4 ONTs per FAT across the network
+- **Capacity Planning**: Maintain 20-30% spare capacity for growth and redundancy
+- **Equipment Lifecycle**: Plan for equipment refresh in District 084 (older, heavily loaded infrastructure)
+
+---
